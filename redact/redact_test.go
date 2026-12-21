@@ -116,6 +116,42 @@ func TestHidesEachShape(t *testing.T) {
 	}
 }
 
+// A key right after an _ is hidden too, and the _ stays (#570). An error
+// often glues a code's name onto a key with _, as in invalid_auth_xoxb-...;
+// \b sees no boundary between _ and a letter, so each row whose prefix
+// started with \b let such a key through whole.
+func TestHidesAKeyAfterAnUnderscore(t *testing.T) {
+	for _, c := range []struct{ name, key string }{
+		{"Anthropic", "sk-ant-api03-FAKEfake0123456789"},
+		{"OpenRouter", "sk-or-v1-FAKEfake0123456789"},
+		{"OpenAI", "sk-proj-FAKEfake0123456789"},
+		{"Google", "AIzaSyFAKEfake0123456789FAKEfake01234"},
+		{"xAI", "xai-FAKEfake0123456789FAKEfake"},
+		{"GitHub", "ghp_FAKEfake0123456789FAKEfake0123456789"},
+		{"GitHub fine-grained", "github_pat_11FAKEFAKE0123456789_FAKEfake0123456789"},
+		{"AWS", "AKIAIOSFODNN7EXAMPLE"},
+		{"JWT", "eyJhbGciOiJub25lIn0.eyJzdWIiOiJmYWtlIn0.FAKEsig0123"},
+		{"GitLab", "glpat-FAKEfake0123456789Abcd"},
+		{"Hugging Face", "hf_FAKEfake0123456789FAKEfake0123456789"},
+		{"npm", "npm_FAKEfake0123456789FAKEfake0123456789ab"},
+		{"Slack", "xoxb-" + "1234567890-1234567890123-FAKEfake0123456789"},
+		{"Stripe", "sk_live_FAKEfake0123456789FAKEfake"},
+	} {
+		in := "refused: invalid_auth_" + c.key + " for this call"
+		want := "refused: invalid_auth_" + Marker + " for this call"
+		if got := String(in); got != want {
+			t.Errorf("%s:\n in  %q\n got %q\nwant %q", c.name, in, got, want)
+		}
+	}
+	// Two keys joined by _: each is hidden on its own, and the _ between
+	// them stays.
+	// Split so a scanner of pushes takes no part for a real token.
+	in := "ghp_FAKEfake0123456789FAKEfake0123456789_" + "xoxb-" + "1234567890-FAKEfake0123456789 refused"
+	if got, want := String(in), Marker+"_"+Marker+" refused"; got != want {
+		t.Errorf("two keys joined by _:\n in  %q\n got %q\nwant %q", in, got, want)
+	}
+}
+
 // A PEM private key is hidden from its BEGIN line through its END line,
 // whatever is between. A key cut before its END is hidden to the end of the
 // text; one whose BEGIN was cut, from the start of the text or the PEM line
@@ -261,6 +297,15 @@ func TestOrdinaryTextPassesUnchanged(t *testing.T) {
 		"-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA\n-----END PUBLIC KEY-----",
 		"the key file must hold a PEM private key",
 		"upload failed for pypi-release-candidate-2026-build",
+		// Code's names joined by _ hold a prefix after an _ (#570): each is
+		// too short for its shape, or its run breaks at the next _.
+		"hf_hub_download failed: npm_config_cache is not writable",
+		"call to snapshot_download_hf_hub failed in use_npm_registry",
+		"invalid_auth_sk_test_mode is not set",
+		// AgentBus's own prefixes keep \b: abs_ and the like are common in
+		// code's names, and its body takes _ and ., so after an _ it would
+		// hide ordinary names whole.
+		"compute_abs_difference_between_values failed",
 		"",
 	} {
 		if got := String(s); got != s {
